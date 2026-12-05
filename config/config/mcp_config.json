@@ -1,0 +1,20 @@
+{
+  "mcpServers": {
+    "filesystem": {
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "/home/sinnud/code/gitcode/mcp-learn"
+      ],
+      "command": "npx",
+      "disabled": false
+    },
+    "github": {
+      "disabled": false,
+      "headers": {
+        "Authorization": "Bearer YOUR_GITHUB_PAT"
+      },
+      "serverUrl": "https://api.githubcopilot.com/mcp/"
+    }
+  }
+}
