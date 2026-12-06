@@ -4,7 +4,9 @@
       "args": [
         "-y",
         "@modelcontextprotocol/server-filesystem",
-        "/home/sinnud/code/gitcode/mcp-learn"
+        "/home/sinnud/code/gitcode/mcp-learn",
+        "/home/sinnud",
+        "/media/data"
       ],
       "command": "npx",
       "disabled": false

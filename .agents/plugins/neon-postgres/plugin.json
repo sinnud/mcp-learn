@@ -1,0 +1,4 @@
+{
+  "name": "neon-postgres",
+  "description": "Project-scoped Neon PostgreSQL MCP server"
+}

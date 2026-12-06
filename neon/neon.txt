@@ -1,0 +1,8 @@
+Add my Neon connection strings to my app:
+
+1. `npm i -g neon@latest`
+2. `neon init -y --org-id org-tiny-tree-71426413 --project-id purple-hall-62075486 --branch production --services postgres,auth,ai-gateway,functions`
+3. `neon deploy` to write them to `.env.local`
+4. Use them in my app's code, following the installed Neon agent skills
+
+If a browser sign-in opens, ask me to finish it. Never print the connection strings or paste them into chat.

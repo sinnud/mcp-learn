@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "neon-postgres": {
+      "command": "/home/sinnud/code/gitcode/mcp-learn/neon/.venv/bin/python",
+      "args": [
+        "/home/sinnud/code/gitcode/mcp-learn/neon/neon_mcp_server.py"
+      ]
+    }
+  }
+}
