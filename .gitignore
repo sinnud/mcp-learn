@@ -1,6 +1,12 @@
 # user data files
 userdata/
 
+# project scope mcp server configuration with credentials
+# Codex, Github Copilot, and Gemini (agy)
+.codex/config.toml
+.mcp.json
+agents/mcp_config.json
+
 # Byte-compiled / optimized / DLL files
 __pycache__/
 *.py[codz]

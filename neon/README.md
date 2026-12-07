@@ -1,6 +1,6 @@
 # Learning Database MCP with Neon PostgreSQL
 
-This folder contains documentation, SQL scripts, and a sample Python MCP server for learning how to connect **Antigravity** to a free **Neon** serverless PostgreSQL database using **project-scoped** MCP configuration (`.agents/mcp_config.json`).
+This folder contains documentation, SQL scripts, and a sample Python MCP server for connecting any MCP-compatible client, including Antigravity (`agy`), GitHub Copilot, and Codex, to a **Neon** PostgreSQL database. The server implementation is client-independent; each client uses its own project-scoped configuration format.
 
 ---
 
@@ -69,9 +69,9 @@ neon/.venv/bin/python neon/test_connection.py --init
 
 ## 4. Extract an Excel Worksheet and Import It into Neon
 
-The [`userdata_import.py`](userdata_import.py) script exports the workbook's second worksheet to CSV. By default, it only reads and writes local files; it does not connect to Neon.
+The [`userdata_import.py`](userdata_import.py) script exports a selected worksheet to CSV. By default, it selects sheet 2 using one-based numbering and only reads and writes local files; it does not connect to Neon.
 
-The expected workbook is `userdata/2025taxprep.xlsx`. The script selects the second worksheet by position (currently `capital-one-credit-card-2025`), uses its first row as the CSV and table column names, and writes the CSV to `userdata/2025taxprep_second_sheet.csv`. The `userdata/` directory is ignored by Git; keep personal or financial data there and do not commit it.
+The expected workbook is `userdata/2025taxprep.xlsx`. The script uses the selected worksheet's first row as the CSV and table column names. By default, the CSV is written next to the workbook with the sheet number in its name, for example `userdata/2025taxprep_sheet_2.csv`. The `userdata/` directory is ignored by Git; keep personal or financial data there and do not commit it.
 
 If you already created the virtual environment before adding the Excel dependency, update it from the repository root:
 
@@ -79,19 +79,25 @@ If you already created the virtual environment before adding the Excel dependenc
 uv pip install -r neon/requirements.txt
 ```
 
-Export the worksheet locally and review the resulting CSV before uploading:
+Export the worksheet locally and review or fix the resulting CSV:
 
 ```bash
-neon/.venv/bin/python neon/userdata_import.py
+neon/.venv/bin/python neon/userdata_import.py --sheet-number 2
 ```
 
-To load the CSV into Neon, first set `DATABASE_URL` or `DATABASE_URL_UNPOOLED` in `neon/.env`. The script prefers `DATABASE_URL_UNPOOLED`; never commit `.env` or paste its connection string into chat. Then run:
+`--sheet-number` is one-based and defaults to `2`, so it can be omitted for the current behavior. If the requested sheet does not exist, the script reports the workbook's sheet count and stops without writing a CSV. You can override the default output path with `--csv`.
+
+After editing the CSV, save it as UTF-8 and upload that existing file with `--upload-csv`. This mode reads the header and validates that all records have the same number of columns; it does not open the workbook or overwrite the CSV:
 
 ```bash
-neon/.venv/bin/python neon/userdata_import.py --upload
+neon/.venv/bin/python neon/userdata_import.py \
+  --upload-csv \
+  --csv userdata/2025taxprep_sheet_2.csv
 ```
 
-The script asks for confirmation before connecting. It creates a persistent `public.stg_data` table, using the worksheet headers as quoted column names and `TEXT` for every column to avoid guessing date or amount types. If `public.stg_data` already exists, the script stops without overwriting it. This is a regular staging table, not a PostgreSQL `TEMP` table; it remains in Neon until you remove it, for example:
+Alternatively, `--upload` exports the selected worksheet and immediately uploads the generated CSV. Do not use `--upload` for a manually fixed CSV, because that mode regenerates the file first.
+
+Before either upload mode, set `DATABASE_URL` or `DATABASE_URL_UNPOOLED` in `neon/.env`. The script prefers `DATABASE_URL_UNPOOLED`; never commit `.env` or paste its connection string into chat. Uploads require confirmation unless `--yes` is passed. The script creates a persistent `public.stg_data` table using the CSV headers as quoted column names and `TEXT` for every column to avoid guessing date or amount types. If `public.stg_data` already exists, it stops without overwriting it. This is a regular staging table, not a PostgreSQL `TEMP` table; it remains in Neon until you remove it, for example:
 
 ```sql
 DROP TABLE public.stg_data;
@@ -99,65 +105,70 @@ DROP TABLE public.stg_data;
 
 Only upload financial data to a Neon project where you intend to store it.
 
-## 5. Configure Project-Scoped MCP (`.agents/plugins/<name>/`)
+## 5. Configure a Project-Scoped MCP Client
 
-In Antigravity, project-scoped MCP servers are discovered inside a **workspace plugin** under `.agents/plugins/<plugin_name>/` (a bare `.agents/mcp_config.json` is not loaded automatically):
+The custom server in [`neon_mcp_server.py`](neon_mcp_server.py) is a local `stdio` MCP server. It reads `DATABASE_URL` from `neon/.env` itself, so do not put the database connection string in an agent configuration file.
+
+After completing Step 3, configure the client to run the server with the repository root as its working directory. The examples below use the Linux/macOS virtual-environment interpreter; on Windows, use `neon/.venv/Scripts/python.exe` instead.
+
+Each client has its own project-scoped configuration file:
+
+| Client | Project configuration | Format |
+| --- | --- | --- |
+| Antigravity CLI (`agy`) | `.agents/mcp_config.json` | JSON |
+| GitHub Copilot in VS Code | `.mcp.json` at the repository root | JSON; workspace-root MCP support may require `chat.mcp.workspaceRootConfig.enabled` |
+| Codex | `.codex/config.toml` | TOML; project must be trusted |
+
+Use the same server command and script arguments in each client:
 
 ```text
-/home/sinnud/code/gitcode/mcp-learn/.agents/plugins/neon-postgres/
-├── plugin.json
-└── mcp_config.json
+command: neon/.venv/bin/python
+args: neon/neon_mcp_server.py
 ```
 
-You have **two ways** to use Neon via MCP (see [`mcp_config.example.json`](mcp_config.example.json)):
-
-### Option A: Your Custom Python MCP Server (`neon-postgres`) — Best for Learning
-Runs [`neon_mcp_server.py`](neon_mcp_server.py) locally over `stdio`. Because it reads `DATABASE_URL` from `neon/.env`, **no secrets are stored in `mcp_config.json`**:
+For example, the Antigravity project config is:
 
 ```json
 {
   "mcpServers": {
     "neon-postgres": {
-      "command": "/home/sinnud/code/gitcode/mcp-learn/neon/.venv/bin/python",
-      "args": [
-        "/home/sinnud/code/gitcode/mcp-learn/neon/neon_mcp_server.py"
-      ]
+      "command": "neon/.venv/bin/python",
+      "args": ["neon/neon_mcp_server.py"]
     }
   }
 }
 ```
 
-Tools exposed by `neon_mcp_server.py`:
-- `list_tables` — lists tables in the `public` schema
-- `describe_table` — inspects columns and data types for a table
-- `run_select_query` — executes read-only `SELECT` / `WITH` queries (capped at 100 rows)
-- `add_study_note` — inserts a learning note into `study_notes` using parameterized SQL
-
-### Option B: Official Hosted Neon MCP Server (`neon-remote`)
-Lets the agent manage Neon projects, branches, and databases via Neon's API:
+The Copilot project config uses the same server entry with the required `stdio` type:
 
 ```json
 {
   "mcpServers": {
-    "neon-remote": {
-      "url": "https://mcp.neon.tech/mcp",
-      "headers": {
-        "Authorization": "Bearer YOUR_NEON_API_KEY"
-      }
+    "neon-postgres": {
+      "type": "stdio",
+      "command": "neon/.venv/bin/python",
+      "args": ["neon/neon_mcp_server.py"]
     }
   }
 }
 ```
 
-> **Security tip:** Keep `.agents/plugins/` free of real API keys if you plan to `git commit` `.agents/`, or add any `mcp_config.json` containing a `Bearer` token to `.gitignore`.
+For Codex, use its TOML format:
 
----
+```toml
+[mcp_servers.neon-postgres]
+command = "neon/.venv/bin/python"
+args = ["neon/neon_mcp_server.py"]
+```
 
-## 6. Activate & Test in VS Code Antigravity
+These are project configuration examples, not personal/global settings. Keep any host-specific adaptations project-scoped, and never commit `.env`, connection strings, API keys, or other credentials. The optional official hosted Neon MCP server is a separate HTTP service; its authentication configuration differs between clients.
 
-1. Ensure `.agents/plugins/neon-postgres/plugin.json` and `.agents/plugins/neon-postgres/mcp_config.json` exist.
-2. In VS Code, press `Ctrl+Shift+P` and run **`Developer: Reload Window`** (or toggle the plugin in Antigravity Customizations).
-3. Ask the Antigravity agent:
-   - *"List the tables in my Neon database."*
-   - *"Describe the `study_notes` table and show all rows."*
-   - *"Add a study note about configuring project-scoped workspace plugins."*
+## 6. Verify the Connection
+
+Start or reload the MCP client and confirm that the `neon-postgres` server is connected and its tools are available. Then try:
+
+- “List the tables in my Neon database.”
+- “Describe the `study_notes` table.”
+- “Run a read-only query to show the rows in `study_notes`.”
+
+The custom server also exposes `add_study_note`, which inserts a row into `study_notes`. Use it only when you intend to write to the database.

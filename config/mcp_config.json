@@ -1,5 +1,12 @@
 {
   "mcpServers": {
+    "github": {
+      "disabled": false,
+      "headers": {
+        "Authorization": "Bearer GITHUB_MCP_TOKEN"
+      },
+      "serverUrl": "https://api.githubcopilot.com/mcp/"
+    },
     "filesystem": {
       "args": [
         "-y",
@@ -11,12 +18,11 @@
       "command": "npx",
       "disabled": false
     },
-    "github": {
-      "disabled": false,
-      "headers": {
-        "Authorization": "Bearer YOUR_GITHUB_PAT"
-      },
-      "serverUrl": "https://api.githubcopilot.com/mcp/"
+    "fetch": {
+      "command": "uvx",
+      "args": [
+        "mcp-server-fetch"
+      ]
     }
   }
 }

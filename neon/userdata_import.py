@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
-"""Export the workbook's second sheet and optionally load it into Neon."""
+"""Export a workbook sheet and optionally load it into Neon."""
 
 import argparse
 import csv
+from collections.abc import Sequence
 from datetime import date, datetime, time
 from pathlib import Path
 import os
@@ -14,24 +15,51 @@ from openpyxl import load_workbook
 NEON_DIR = Path(__file__).resolve().parent
 REPO_DIR = NEON_DIR.parent
 DEFAULT_WORKBOOK = REPO_DIR / "userdata" / "2025taxprep.xlsx"
-DEFAULT_CSV = REPO_DIR / "userdata" / "2025taxprep_second_sheet.csv"
 TABLE_NAME = "stg_data"
 
 
-def validate_headers(row: tuple[object, ...] | None) -> list[str]:
+def validate_headers(row: Sequence[object] | None, source: str) -> list[str]:
     if row is None:
-        raise ValueError("The second worksheet is empty.")
+        raise ValueError(f"{source} has no header row.")
 
     headers = [str(value).strip() if value is not None else "" for value in row]
     while headers and not headers[-1]:
         headers.pop()
     if not headers:
-        raise ValueError("The second worksheet has no column headers in row 1.")
+        raise ValueError(f"{source} has no column headers.")
     if any(not header for header in headers):
         raise ValueError("The header row contains an empty column name.")
     if len(set(headers)) != len(headers):
         raise ValueError("The header row contains duplicate column names.")
     return headers
+
+
+def inspect_csv(csv_path: Path) -> tuple[list[str], int]:
+    if not csv_path.is_file():
+        raise ValueError(f"CSV file not found: {csv_path}")
+
+    try:
+        with csv_path.open(encoding="utf-8-sig", newline="") as source:
+            reader = csv.reader(source)
+            headers = validate_headers(next(reader, None), "CSV file")
+            row_count = 0
+            for record_number, row in enumerate(reader, start=2):
+                if len(row) != len(headers):
+                    raise ValueError(
+                        f"CSV record {record_number} has {len(row)} fields; "
+                        f"expected {len(headers)}."
+                    )
+                if not any(value.strip() for value in row):
+                    raise ValueError(
+                        f"CSV record {record_number} is blank; remove blank rows before upload."
+                    )
+                row_count += 1
+    except UnicodeDecodeError as exc:
+        raise ValueError("CSV file must use UTF-8 encoding.") from exc
+    except csv.Error as exc:
+        raise ValueError(f"Could not parse CSV file: {exc}") from exc
+
+    return headers, row_count
 
 
 def csv_value(value: object) -> str:
@@ -44,20 +72,30 @@ def csv_value(value: object) -> str:
     return str(value)
 
 
-def export_second_sheet(workbook_path: Path, csv_path: Path) -> tuple[str, list[str], int]:
+def export_sheet(
+    workbook_path: Path,
+    csv_path: Path,
+    sheet_number: int = 2,
+) -> tuple[str, list[str], int]:
     if not workbook_path.is_file():
         raise FileNotFoundError(f"Workbook not found: {workbook_path}")
+    if sheet_number < 1:
+        raise ValueError("Sheet number must be 1 or greater.")
 
     workbook = load_workbook(workbook_path, read_only=True, data_only=True)
     try:
-        if len(workbook.worksheets) < 2:
-            raise ValueError("The workbook does not contain a second worksheet.")
-        worksheet = workbook.worksheets[1]
+        sheet_count = len(workbook.worksheets)
+        if sheet_number > sheet_count:
+            raise ValueError(
+                f"Sheet {sheet_number} does not exist; "
+                f"the workbook contains {sheet_count} sheet(s)."
+            )
+        worksheet = workbook.worksheets[sheet_number - 1]
         header_row = next(
             worksheet.iter_rows(min_row=1, max_row=1, values_only=True),
             None,
         )
-        headers = validate_headers(header_row)
+        headers = validate_headers(header_row, "Selected worksheet")
         csv_path.parent.mkdir(parents=True, exist_ok=True)
 
         row_count = 0
@@ -126,14 +164,30 @@ def upload_csv(csv_path: Path, headers: list[str]) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Export the second worksheet to CSV and optionally load it into Neon."
+        description="Export a worksheet to CSV and optionally load it into Neon."
     )
     parser.add_argument("--workbook", type=Path, default=DEFAULT_WORKBOOK)
-    parser.add_argument("--csv", type=Path, default=DEFAULT_CSV)
     parser.add_argument(
+        "--sheet-number",
+        type=int,
+        default=2,
+        help="1-based worksheet number to export (default: 2).",
+    )
+    parser.add_argument(
+        "--csv",
+        type=Path,
+        help="CSV output path (default: next to the workbook, named with the sheet number).",
+    )
+    upload_mode = parser.add_mutually_exclusive_group()
+    upload_mode.add_argument(
         "--upload",
         action="store_true",
-        help="Upload the CSV to Neon as public.stg_data (requires explicit confirmation).",
+        help="Export the worksheet, then upload that CSV to public.stg_data.",
+    )
+    upload_mode.add_argument(
+        "--upload-csv",
+        action="store_true",
+        help="Upload an existing CSV without re-exporting the workbook.",
     )
     parser.add_argument(
         "--yes",
@@ -142,14 +196,37 @@ def main() -> int:
     )
     args = parser.parse_args()
 
-    if args.yes and not args.upload:
-        parser.error("--yes can only be used together with --upload.")
+    if args.yes and not (args.upload or args.upload_csv):
+        parser.error("--yes can only be used together with --upload or --upload-csv.")
 
-    sheet_name, headers, row_count = export_second_sheet(args.workbook, args.csv)
-    print(f"Exported sheet {sheet_name!r} ({row_count} data rows) to {args.csv}.")
-    print(f"Columns: {headers}")
+    if args.upload_csv:
+        if args.csv is None:
+            parser.error("--upload-csv requires --csv PATH.")
+        csv_path = args.csv
+        try:
+            headers, row_count = inspect_csv(csv_path)
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(f"Using existing CSV ({row_count} data rows) at {csv_path}.")
+    else:
+        if args.sheet_number < 1:
+            parser.error("--sheet-number must be 1 or greater.")
 
-    if not args.upload:
+        csv_path = args.csv or args.workbook.with_name(
+            f"{args.workbook.stem}_sheet_{args.sheet_number}.csv"
+        )
+        try:
+            sheet_name, headers, row_count = export_sheet(
+                args.workbook,
+                csv_path,
+                args.sheet_number,
+            )
+        except ValueError as exc:
+            parser.error(str(exc))
+        print(f"Exported sheet {sheet_name!r} ({row_count} data rows) to {csv_path}.")
+        print(f"Columns: {headers}")
+
+    if not (args.upload or args.upload_csv):
         print("CSV-only mode; no database connection was made.")
         return 0
 
@@ -157,13 +234,13 @@ def main() -> int:
         if not sys.stdin.isatty():
             raise RuntimeError("Use --yes to confirm the Neon upload in a non-interactive run.")
         answer = input(
-            f"Upload {row_count} rows from this CSV to public.{TABLE_NAME} in Neon? [yes/no] "
+            f"Upload {row_count} rows from {csv_path} to public.{TABLE_NAME} in Neon? [yes/no] "
         )
         if answer.strip().lower() != "yes":
             print("Upload cancelled.")
             return 0
 
-    upload_csv(args.csv, headers)
+    upload_csv(csv_path, headers)
     print(f"Loaded {row_count} rows into public.{TABLE_NAME}.")
     return 0
 
