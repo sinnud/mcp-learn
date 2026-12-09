@@ -3,9 +3,13 @@ userdata/
 
 # project scope mcp server configuration with credentials
 # Codex, Github Copilot, and Gemini (agy)
-.codex/config.toml
-.mcp.json
+# .codex/config.toml use environment variable GITHUB_PAT
+# .mcp.json use environment variables GOOGLE_OAUTH_CLIENT_ID and GOOGLE_OAUTH_CLIENT_SECRET
 agents/mcp_config.json
+
+# Gmail OAuth credentials and user token
+gmail/credentials.json
+gmail/token.json
 
 # Byte-compiled / optimized / DLL files
 __pycache__/

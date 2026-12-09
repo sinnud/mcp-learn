@@ -30,6 +30,17 @@ machine-specific paths, and private data out of committed files. Use the
 client's supported OAuth or environment-variable mechanism when a server
 requires credentials.
 
+### Gmail MCP (local Copilot setup)
+
+The ignored root `.mcp.json` configures the `workspace-mcp` server for Gmail
+only, in read-only mode. It keeps OAuth values out of the config by reading
+`GOOGLE_OAUTH_CLIENT_ID` and `GOOGLE_OAUTH_CLIENT_SECRET` from the environment.
+Before starting Copilot in VS Code, install `uv`, enable the Gmail API in a
+Google Cloud project, create a Desktop app OAuth client, and set those two
+environment variables on the machine running VS Code. Never commit the OAuth
+client secret. On first use, approve the Google sign-in prompt; then use
+**MCP: List Servers** in VS Code to start or inspect the `gmail` server.
+
 ## Fetch server
 
 The sample runs the [Model Context Protocol Fetch server](https://github.com/modelcontextprotocol/servers/tree/main/src/fetch)
